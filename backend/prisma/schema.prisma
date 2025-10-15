@@ -1,0 +1,433 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = "file:./dev.db"
+}
+
+model User {
+  id                     Int            @id @default(autoincrement())
+  email                  String         @unique
+  password               String
+  role                   Role
+  companyId              Int?
+  status                 Status         @default(ACTIVE)
+  profileImage           String?
+  allowSuperAdminAccess  Boolean        @default(false)
+  createdAt              DateTime       @default(now())
+  updatedAt              DateTime       @updatedAt
+  employee               Employee?
+  logs                   Log[]
+  notifications          Notification[]
+  recordedManualAttendances ManualAttendance[] @relation("ManualAttendanceRecorder")
+  validatedManualAttendances ManualAttendance[] @relation("ManualAttendanceValidator")
+  company                Company?       @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  grantedLoans           Loan[]         @relation("LoanGrantedBy")
+  approvedLoans          Loan[]         @relation("LoanApprovedBy")
+  approvedLeaveRequests  LeaveRequest[] @relation("LeaveApprover")
+  processedPayments      Payment[]      @relation("PaymentCashier")
+
+  @@index([companyId], map: "users_companyId_fkey")
+  @@map("users")
+}
+
+model Company {
+  id             Int           @id @default(autoincrement())
+  name           String
+  companyNumber  String?       @unique
+  settings       Json?
+  currency       String        @default("EUR")
+  address        String?
+  phone          String?
+  email          String?
+  latitude       Float?
+  longitude      Float?
+  status         CompanyStatus @default(ACTIVE)
+  archived       Boolean       @default(false)
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+  logo           String?
+  primaryColor   String?
+  secondaryColor String?
+  departments    Department[]
+  employees      Employee[]
+  integrations   Integration[]
+  logs           Log[]
+  payruns        Payrun[]
+  users          User[]
+  holidays       Holiday[]
+  contractTypeDefinitions ContractTypeDefinition[]
+
+  @@map("companies")
+}
+
+model Employee {
+  id               Int            @id @default(autoincrement())
+  userId           Int?           @unique
+  matricule        String?        @unique
+  name             String
+  email            String?
+  phone            String?        // Numéro de téléphone
+  address          String?        // Adresse
+  position         String
+  salary           Float
+  hourlyRate       Float?         // Taux horaire pour les contrats HONORAIRE
+  contractType     ContractType?  @default(FIXE)
+  departmentId     Int?
+  contractId       Int?
+  companyId        Int
+  archived         Boolean        @default(false)
+  badgeGeneratedAt DateTime?
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
+  attendances      Attendance[]
+  manualAttendances ManualAttendance[]
+  contract         Contract?
+  company          Company        @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  department       Department?    @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  user             User?          @relation(fields: [userId], references: [id], onDelete: SetNull)
+  leaveRequests    LeaveRequest[]
+  leaveBalances    LeaveBalance[]
+  payslips         Payslip[]
+  timesheets       Timesheet[]
+  loans            Loan[]
+
+  @@index([companyId], map: "employees_companyId_fkey")
+  @@index([departmentId], map: "employees_departmentId_fkey")
+  @@map("employees")
+}
+
+model Department {
+  id        Int        @id @default(autoincrement())
+  name      String
+  companyId Int
+  createdAt DateTime   @default(now())
+  company   Company    @relation(fields: [companyId], references: [id])
+  employees Employee[]
+
+  @@index([companyId], map: "departments_companyId_fkey")
+  @@map("departments")
+}
+
+model Contract {
+  id         Int       @id @default(autoincrement())
+  type       String
+  startDate  DateTime
+  endDate    DateTime?
+  salary     Float
+  employeeId Int       @unique
+  createdAt  DateTime  @default(now())
+  employee   Employee  @relation(fields: [employeeId], references: [id])
+
+  @@map("contracts")
+}
+
+model Attendance {
+  id          Int            @id @default(autoincrement())
+  employeeId  Int
+  timestamp   DateTime
+  type        AttendanceType
+  hoursWorked Float?
+  createdAt   DateTime       @default(now())
+  employee    Employee       @relation(fields: [employeeId], references: [id])
+
+  @@index([employeeId], map: "attendances_employeeId_fkey")
+  @@map("attendances")
+}
+
+model ManualAttendance {
+  id            Int                  @id @default(autoincrement())
+  employeeId    Int
+  date          DateTime
+  status        ManualAttendanceStatus
+  hoursWorked   Float?               // Pour honoraires
+  missionStatus MissionStatus?       // Pour prestataires
+  amount        Float?               // Montant pour prestataires
+  recordedBy    Int                  // User ID qui a enregistré
+  validatedBy   Int?                 // User ID qui a validé
+  validatedAt   DateTime?
+  notes         String?
+  createdAt     DateTime             @default(now())
+  updatedAt     DateTime             @updatedAt
+  employee      Employee             @relation(fields: [employeeId], references: [id])
+  recorder      User                 @relation("ManualAttendanceRecorder", fields: [recordedBy], references: [id])
+  validator     User?                @relation("ManualAttendanceValidator", fields: [validatedBy], references: [id])
+
+  @@index([employeeId], map: "manual_attendances_employeeId_fkey")
+  @@index([recordedBy], map: "manual_attendances_recordedBy_fkey")
+  @@index([validatedBy], map: "manual_attendances_validatedBy_fkey")
+  @@unique([employeeId, date], map: "manual_attendances_employee_date_unique")
+  @@map("manual_attendances")
+}
+
+model Timesheet {
+  id          Int      @id @default(autoincrement())
+  employeeId  Int
+  month       String
+  hoursWorked Float
+  validated   Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  employee    Employee @relation(fields: [employeeId], references: [id])
+
+  @@index([employeeId], map: "timesheets_employeeId_fkey")
+  @@map("timesheets")
+}
+
+model Payrun {
+  id          Int       @id @default(autoincrement())
+  companyId   Int
+  month       String
+  totalAmount Float
+  createdAt   DateTime  @default(now())
+  company     Company   @relation(fields: [companyId], references: [id])
+  payslips    Payslip[]
+
+  @@index([companyId], map: "payruns_companyId_fkey")
+  @@map("payruns")
+}
+
+model Payslip {
+  id         Int       @id @default(autoincrement())
+  employeeId Int
+  payrunId   Int
+  netSalary  Float
+  pdfUrl     String?
+  createdAt  DateTime  @default(now())
+  payments   Payment[]
+  employee   Employee  @relation(fields: [employeeId], references: [id])
+  payrun     Payrun    @relation(fields: [payrunId], references: [id])
+
+  @@index([employeeId], map: "payslips_employeeId_fkey")
+  @@index([payrunId], map: "payslips_payrunId_fkey")
+  @@map("payslips")
+}
+
+model Payment {
+  id        Int           @id @default(autoincrement())
+  payslipId Int
+  paidBy    Int?
+  status    PaymentStatus @default(PENDING)
+  method    String
+  date      DateTime?
+  createdAt DateTime      @default(now())
+  payslip   Payslip       @relation(fields: [payslipId], references: [id])
+  cashier   User?         @relation("PaymentCashier", fields: [paidBy], references: [id])
+
+  @@index([payslipId], map: "payments_payslipId_fkey")
+  @@index([paidBy], map: "payments_paidBy_fkey")
+  @@map("payments")
+}
+
+model LeaveRequest {
+  id         Int         @id @default(autoincrement())
+  employeeId Int
+  startDate  DateTime
+  endDate    DateTime
+  type       LeaveType   @default(ANNUAL)
+  reason     String?
+  status     LeaveStatus @default(PENDING)
+  approvedBy Int?
+  approvedAt DateTime?
+  createdAt  DateTime    @default(now())
+  updatedAt  DateTime    @default(now()) @updatedAt
+  employee   Employee    @relation(fields: [employeeId], references: [id])
+  approver   User?       @relation("LeaveApprover", fields: [approvedBy], references: [id])
+
+  @@index([employeeId], map: "leave_requests_employeeId_fkey")
+  @@index([approvedBy], map: "leave_requests_approvedBy_fkey")
+  @@map("leave_requests")
+}
+
+model Holiday {
+  id          Int      @id @default(autoincrement())
+  companyId   Int
+  date        DateTime
+  name        String
+  isRecurring Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  company     Company  @relation(fields: [companyId], references: [id])
+
+  @@index([companyId], map: "holidays_companyId_fkey")
+  @@map("holidays")
+}
+
+model LeaveBalance {
+  id            Int     @id @default(autoincrement())
+  employeeId    Int
+  year          Int
+  totalDays     Float   @default(0)
+  usedDays      Float   @default(0)
+  remainingDays Float   @default(0)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  employee      Employee @relation(fields: [employeeId], references: [id])
+
+  @@unique([employeeId, year])
+  @@index([employeeId], map: "leave_balances_employeeId_fkey")
+  @@map("leave_balances")
+}
+
+model Notification {
+  id        Int                @id @default(autoincrement())
+  userId    Int
+  type      String
+  content   String
+  status    NotificationStatus @default(UNREAD)
+  createdAt DateTime           @default(now())
+  user      User               @relation(fields: [userId], references: [id])
+
+  @@index([userId], map: "notifications_userId_fkey")
+  @@map("notifications")
+}
+
+model Integration {
+  id        Int      @id @default(autoincrement())
+  type      String
+  config    Json
+  companyId Int
+  createdAt DateTime @default(now())
+  company   Company  @relation(fields: [companyId], references: [id])
+
+  @@index([companyId], map: "integrations_companyId_fkey")
+  @@map("integrations")
+}
+
+model Log {
+  id        Int      @id @default(autoincrement())
+  userId    Int
+  companyId Int?
+  action    String
+  entity    String
+  details   Json?
+  createdAt DateTime @default(now())
+  company   Company? @relation(fields: [companyId], references: [id])
+  user      User     @relation(fields: [userId], references: [id])
+
+  @@index([companyId], map: "logs_companyId_fkey")
+  @@index([userId], map: "logs_userId_fkey")
+  @@map("logs")
+}
+
+enum Role {
+  SUPERADMIN
+  ADMIN
+  CAISSIER
+  EMPLOYEE
+}
+
+enum Status {
+  ACTIVE
+  INACTIVE
+}
+
+enum AttendanceType {
+  CHECK_IN
+  CHECK_OUT
+}
+
+enum PaymentStatus {
+  PENDING
+  COMPLETED
+  FAILED
+}
+
+enum LeaveStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum NotificationStatus {
+  READ
+  UNREAD
+}
+
+enum ContractType {
+  FIXE
+  HONORAIRE
+  PRESTATAIRE
+}
+
+model ContractTypeDefinition {
+  id          Int      @id @default(autoincrement())
+  companyId   Int
+  name        String
+  description String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  company     Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@index([companyId], map: "contract_type_definitions_companyId_fkey")
+  @@map("contract_type_definitions")
+}
+
+enum LeaveType {
+  ANNUAL
+  SICK
+  MATERNITY
+  PATERNITY
+  OTHER
+}
+
+model Loan {
+  id            Int           @id @default(autoincrement())
+  employeeId    Int
+  amount        Float
+  interestRate  Float         @default(0)
+  termMonths    Int
+  monthlyPayment Float
+  remainingAmount Float
+  status        LoanStatus    @default(ACTIVE)
+  purpose       String?
+  grantedBy     Int           // User ID du caissier qui a accordé le prêt
+  approvedBy    Int?          // User ID de l'admin qui a approuvé (optionnel)
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+  employee      Employee      @relation(fields: [employeeId], references: [id])
+  grantedByUser User          @relation("LoanGrantedBy", fields: [grantedBy], references: [id])
+  approvedByUser User?        @relation("LoanApprovedBy", fields: [approvedBy], references: [id])
+  payments      LoanPayment[]
+
+  @@index([employeeId], map: "loans_employeeId_fkey")
+  @@index([grantedBy], map: "loans_grantedBy_fkey")
+  @@index([approvedBy], map: "loans_approvedBy_fkey")
+  @@map("loans")
+}
+
+model LoanPayment {
+  id        Int           @id @default(autoincrement())
+  loanId    Int
+  amount    Float
+  paidAt    DateTime      @default(now())
+  loan      Loan          @relation(fields: [loanId], references: [id])
+
+  @@index([loanId], map: "loan_payments_loanId_fkey")
+  @@map("loan_payments")
+}
+
+enum LoanStatus {
+  ACTIVE
+  COMPLETED
+  DEFAULTED
+  CANCELLED
+}
+
+enum ManualAttendanceStatus {
+  PRESENT
+  ABSENT
+  PARTIAL  // Pour honoraires avec heures partielles
+}
+
+enum MissionStatus {
+  EN_COURS
+  TERMINE
+  VALIDE_PAIEMENT
+  ANNULE
+}
+
+enum CompanyStatus {
+  ACTIVE
+  INACTIVE
+}
